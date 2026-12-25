@@ -220,6 +220,12 @@ class StreamSession : public QObject
 		bool rumble_haptics_on;
 		float PS_TOUCHPAD_MAX_X, PS_TOUCHPAD_MAX_Y;
 		ChiakiControllerState keyboard_state;
+        ChiakiControllerState fps_mouse_state;
+        QTimer *fps_mouse_timer = nullptr;
+        bool fps_mouse_enabled = false;
+        double fps_dx = 0, fps_dy = 0;
+        double fps_gain = 1800;
+        double fps_ads = 0.65;
 		ChiakiControllerState touch_state;
 		QMap<int, uint8_t> touch_tracker;
 		int8_t mouse_touch_id;
@@ -366,6 +372,9 @@ class StreamSession : public QObject
 		ChiakiPiDecoder *GetPiDecoder()	{ return pi_decoder; }
 #endif
 		void HandleKeyboardEvent(QKeyEvent *event);
+        void SetFpsMouse(bool enabled);
+        void FpsMouseDelta(double dx, double dy);
+        bool FpsMouseEnabled() const { return fps_mouse_enabled; }
 		void HandleTouchEvent(QTouchEvent *event, qreal width, qreal height);
 		void HandleDpadTouchEvent(ChiakiControllerState *state, bool placeholder = false);
 		void HandleMouseReleaseEvent(QMouseEvent *event);
