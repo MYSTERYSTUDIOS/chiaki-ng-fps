@@ -7712,6 +7712,12 @@ bool QmlMainWindow::event(QEvent *event)
     }
     if(session && !grab_input && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
         auto *key = static_cast<QKeyEvent*>(event);
+        if(key->key() == Qt::Key_F9 && session->FpsMouseEnabled()) {
+            if(event->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
+                session->CycleGtaMode();
+            }
+            return true;
+        }
         if(key->key() == Qt::Key_F8) {
             if(event->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
                 bool enabled = !session->FpsMouseEnabled();
