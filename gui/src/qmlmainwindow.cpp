@@ -7706,7 +7706,7 @@ bool QmlMainWindow::nvidiaCard() const
 
 bool QmlMainWindow::event(QEvent *event)
 {
-    if(session && event->type() == QEvent::FocusOut && session->FpsMouseEnabled()) {
+    if(session && (event->type() == QEvent::FocusOut || event->type() == QEvent::WindowDeactivate) && session->FpsMouseEnabled()) {
         session->SetFpsMouse(false);
         unsetCursor();
     }
@@ -7723,6 +7723,8 @@ bool QmlMainWindow::event(QEvent *event)
         }
     }
     if(session && !grab_input && session->FpsMouseEnabled()) {
+        if((event->type() == QEvent::MouseMove || event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease || event->type() == QEvent::MouseButtonDblClick) && static_cast<QMouseEvent*>(event)->source() != Qt::MouseEventNotSynthesized)
+            return true;
         if(event->type() == QEvent::MouseMove) {
             auto center = mapToGlobal(QPoint(width()/2, height()/2));
             auto delta = static_cast<QMouseEvent*>(event)->globalPosition().toPoint() - center;
