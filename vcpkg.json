@@ -12,6 +12,8 @@
     "opus",
     "lcms",
     "speexdsp",
-    "vulkan"
+    "vulkan",
+    "hidapi",
+    "fftw3"
   ]
 }
