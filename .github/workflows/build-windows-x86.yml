@@ -15,6 +15,7 @@ jobs:
     env:
       CC: clang-cl.exe
       CXX: clang-cl.exe
+      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
       VULKAN_SDK: C:\VulkanSDK\
       triplet: x64-windows
       vcpkg_baseline: 42bb0d9e8d4cf33485afb9ee2229150f79f61a1f
@@ -133,7 +134,6 @@ jobs:
           $env:PATH = "$cmakeDir;$env:PATH"
           & "$cmakeDir\cmake.exe" --version
           echo $cmakeDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          echo "VCPKG_FORCE_SYSTEM_BINARIES=1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Setup vcpkg
         uses: lukka/run-vcpkg@v11
@@ -172,6 +172,7 @@ jobs:
           -B build `
           -G Ninja `
           -DCMAKE_TOOLCHAIN_FILE:STRING="vcpkg/scripts/buildsystems/vcpkg.cmake" `
+          -DVCPKG_INSTALLED_DIR="${env:VCPKG_INSTALLED_DIR}" `
           -DCMAKE_EXPORT_COMPILE_COMMANDS:BOOL=TRUE `
           -DCMAKE_BUILD_TYPE=Release `
           -DCHIAKI_ENABLE_CLI=OFF `
@@ -190,6 +191,7 @@ jobs:
           cp build\gui\chiaki.exe chiaki-ng-Win
           cp build\third-party\cpp-steam-tools\cpp-steam-tools.dll chiaki-ng-Win
           cp scripts\qtwebengine_import.qml gui\src\qml\
+          Get-ChildItem "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\bin" -Filter "*.dll" | Where-Object { $_.Name -notin @("SDL2.dll", "SDL3.dll") } | Copy-Item -Destination chiaki-ng-Win -Force
           cp "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\bin\libcrypto-*-x64.dll" chiaki-ng-Win
           cp "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\bin\libssl-*-x64.dll" chiaki-ng-Win
           cp "${{ github.workspace }}\${{ env.dep_folder }}\bin\SDL2.dll" chiaki-ng-Win
