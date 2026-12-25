@@ -179,6 +179,8 @@ jobs:
           git apply --ignore-whitespace --verbose --directory=third-party/gf-complete/ scripts/windows-vc/gf-complete.patch
 
       - name: Configure chiaki-ng
+        env:
+          VCPKG_BINARY_SOURCES: clear
         run: |
           cmake `
           -S . `
@@ -186,6 +188,10 @@ jobs:
           -G Ninja `
           -DCMAKE_TOOLCHAIN_FILE:STRING="vcpkg/scripts/buildsystems/vcpkg.cmake" `
           -DVCPKG_INSTALLED_DIR="${env:VCPKG_INSTALLED_DIR}" `
+          -DVCPKG_MANIFEST_INSTALL=OFF `
+          -DCMAKE_MAKE_PROGRAM="$((Get-Command ninja.exe -ErrorAction Stop).Source)" `
+          -DCMAKE_C_COMPILER="$((Get-Command clang-cl.exe -ErrorAction Stop).Source)" `
+          -DCMAKE_CXX_COMPILER="$((Get-Command clang-cl.exe -ErrorAction Stop).Source)" `
           -DCMAKE_EXPORT_COMPILE_COMMANDS:BOOL=TRUE `
           -DCMAKE_BUILD_TYPE=Release `
           -DCHIAKI_ENABLE_CLI=OFF `
