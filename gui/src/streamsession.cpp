@@ -513,7 +513,26 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	}
 
 	chiaki_controller_state_set_idle(&keyboard_state);
-	chiaki_controller_state_set_idle(&touch_state);
+    chiaki_controller_state_set_idle(&fps_mouse_state);
+    bool ok = false;
+    double gain = qEnvironmentVariable("CHIAKI_MOUSE_GAIN").toDouble(&ok);
+    if(ok && gain > 0 && gain <= 100000) fps_gain = gain;
+    double ads = qEnvironmentVariable("CHIAKI_MOUSE_ADS").toDouble(&ok);
+    if(ok && ads > 0 && ads <= 2) fps_ads = ads;
+    fps_mouse_timer = new QTimer(this);
+    fps_mouse_timer->setTimerType(Qt::PreciseTimer);
+    fps_mouse_timer->setInterval(4);
+    connect(fps_mouse_timer, &QTimer::timeout, this, [this]() {
+        double gain = fps_gain * (fps_mouse_state.l2_state ? fps_ads : 1.0);
+        auto x = static_cast<int16_t>(std::clamp(fps_dx * gain, -32767.0, 32767.0));
+        auto y = static_cast<int16_t>(std::clamp(fps_dy * gain, -32767.0, 32767.0));
+        fps_dx = fps_dy = 0;
+        if(x == fps_mouse_state.right_x && y == fps_mouse_state.right_y) return;
+        fps_mouse_state.right_x = x;
+        fps_mouse_state.right_y = y;
+        SendFeedbackState();
+    });
+    chiaki_controller_state_set_idle(&touch_state);
 	touch_tracker=QMap<int, uint8_t>();
 	mouse_touch_id=-1;
 	dpad_touch_id =-1;
@@ -898,8 +917,30 @@ void StreamSession::GoHome()
 	chiaki_session_go_home(&session);
 }
 
+void StreamSession::SetFpsMouse(bool enabled)
+{
+    fps_mouse_enabled = enabled;
+    fps_dx = fps_dy = 0;
+    chiaki_controller_state_set_idle(&fps_mouse_state);
+    chiaki_controller_state_set_idle(&keyboard_state);
+    mouse_touch_id = -1;
+    if(enabled) fps_mouse_timer->start(); else fps_mouse_timer->stop();
+    SendFeedbackState();
+}
+
+void StreamSession::FpsMouseDelta(double dx, double dy)
+{
+    if(fps_mouse_enabled) { fps_dx += dx; fps_dy += dy; }
+}
+
 void StreamSession::HandleMousePressEvent(QMouseEvent *event)
 {
+    if(fps_mouse_enabled) {
+        if(event->button() == Qt::LeftButton) fps_mouse_state.r2_state = 255;
+        if(event->button() == Qt::RightButton) fps_mouse_state.l2_state = 255;
+        SendFeedbackState();
+        return;
+    }
 	if(!mouse_touch_enabled)
 		return;
 	// left button for touchpad gestures, others => touchpad click
@@ -910,6 +951,12 @@ void StreamSession::HandleMousePressEvent(QMouseEvent *event)
 
 void StreamSession::HandleMouseReleaseEvent(QMouseEvent *event)
 {
+    if(fps_mouse_enabled) {
+        if(event->button() == Qt::LeftButton) fps_mouse_state.r2_state = 0;
+        if(event->button() == Qt::RightButton) fps_mouse_state.l2_state = 0;
+        SendFeedbackState();
+        return;
+    }
 	if(!mouse_touch_enabled)
 		return;
 	// left button => end of touchpad gesture
@@ -1284,6 +1331,7 @@ void StreamSession::DpadSendFeedbackState()
 	chiaki_controller_state_or(&state, &state, &sdeck_state);
 #endif
 	chiaki_controller_state_or(&state, &state, &keyboard_state);
+    if(fps_mouse_enabled) chiaki_controller_state_or(&state, &state, &fps_mouse_state);
 	chiaki_controller_state_or(&state, &state, &touch_state);
 
 	if(input_block)
@@ -1340,6 +1388,7 @@ void StreamSession::SendFeedbackState()
 	chiaki_controller_state_or(&state, &state, &sdeck_state);
 #endif
 	chiaki_controller_state_or(&state, &state, &keyboard_state);
+    if(fps_mouse_enabled) chiaki_controller_state_or(&state, &state, &fps_mouse_state);
 	chiaki_controller_state_or(&state, &state, &touch_state);
 
 	if(input_block)
