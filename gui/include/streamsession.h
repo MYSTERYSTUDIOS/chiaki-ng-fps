@@ -223,6 +223,10 @@ class StreamSession : public QObject
         ChiakiControllerState fps_mouse_state;
         QTimer *fps_mouse_timer = nullptr;
         bool fps_mouse_enabled = false;
+        int gta_mode = 0;
+        bool gta_w = false, gta_a = false, gta_s = false, gta_d = false;
+        double gta_gain = 1100, gta_ads = 0.45, gta_vehicle_gain = 850;
+        void ResetGtaInput();
         double fps_dx = 0, fps_dy = 0;
         double fps_gain = 1800;
         double fps_ads = 0.65;
@@ -373,6 +377,8 @@ class StreamSession : public QObject
 #endif
 		void HandleKeyboardEvent(QKeyEvent *event);
         void SetFpsMouse(bool enabled);
+        void CycleGtaMode();
+        int GtaMode() const { return gta_mode; }
         void FpsMouseDelta(double dx, double dy);
         bool FpsMouseEnabled() const { return fps_mouse_enabled; }
 		void HandleTouchEvent(QTouchEvent *event, qreal width, qreal height);
