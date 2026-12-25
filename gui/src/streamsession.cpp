@@ -529,7 +529,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
     fps_mouse_timer->setTimerType(Qt::PreciseTimer);
     fps_mouse_timer->setInterval(4);
     connect(fps_mouse_timer, &QTimer::timeout, this, [this]() {
-        double gain = gta_mode == 2 ? gta_vehicle_gain : gta_mode == 1 ? gta_gain * (fps_mouse_state.l2_state ? gta_ads : 1.0) : fps_gain * (fps_mouse_state.l2_state ? fps_ads : 1.0);
+        double gain = gta_mode == 2 ? gta_vehicle_gain * ((fps_mouse_state.buttons & CHIAKI_CONTROLLER_BUTTON_L1) ? gta_ads : 1.0) : gta_mode == 1 ? gta_gain * (fps_mouse_state.l2_state ? gta_ads : 1.0) : fps_gain * (fps_mouse_state.l2_state ? fps_ads : 1.0);
         auto x = static_cast<int16_t>(std::clamp(fps_dx * gain, -32767.0, 32767.0));
         auto y = static_cast<int16_t>(std::clamp(fps_dy * gain, -32767.0, 32767.0));
         fps_dx = fps_dy = 0;
@@ -962,7 +962,12 @@ void StreamSession::FpsMouseDelta(double dx, double dy)
 void StreamSession::HandleMousePressEvent(QMouseEvent *event)
 {
     if(fps_mouse_enabled) {
-        if(gta_mode == 2) return;
+        if(gta_mode == 2) {
+            if(event->button() == Qt::LeftButton) fps_mouse_state.buttons |= CHIAKI_CONTROLLER_BUTTON_R1;
+            if(event->button() == Qt::RightButton) fps_mouse_state.buttons |= CHIAKI_CONTROLLER_BUTTON_L1;
+            SendFeedbackState();
+            return;
+        }
         if(event->button() == Qt::LeftButton) fps_mouse_state.r2_state = 255;
         if(event->button() == Qt::RightButton) fps_mouse_state.l2_state = 255;
         SendFeedbackState();
@@ -979,7 +984,12 @@ void StreamSession::HandleMousePressEvent(QMouseEvent *event)
 void StreamSession::HandleMouseReleaseEvent(QMouseEvent *event)
 {
     if(fps_mouse_enabled) {
-        if(gta_mode == 2) return;
+        if(gta_mode == 2) {
+            if(event->button() == Qt::LeftButton) fps_mouse_state.buttons &= ~CHIAKI_CONTROLLER_BUTTON_R1;
+            if(event->button() == Qt::RightButton) fps_mouse_state.buttons &= ~CHIAKI_CONTROLLER_BUTTON_L1;
+            SendFeedbackState();
+            return;
+        }
         if(event->button() == Qt::LeftButton) fps_mouse_state.r2_state = 0;
         if(event->button() == Qt::RightButton) fps_mouse_state.l2_state = 0;
         SendFeedbackState();
@@ -1046,7 +1056,7 @@ void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
         }
         switch(event->key()) {
             case Qt::Key_F: button = CHIAKI_CONTROLLER_BUTTON_PYRAMID; break;
-            case Qt::Key_Space: button = gta_mode == 2 ? CHIAKI_CONTROLLER_BUTTON_R1 : CHIAKI_CONTROLLER_BUTTON_BOX; break;
+            case Qt::Key_Space: button = gta_mode == 2 ? CHIAKI_CONTROLLER_BUTTON_CROSS : CHIAKI_CONTROLLER_BUTTON_BOX; break;
             case Qt::Key_Shift: button = CHIAKI_CONTROLLER_BUTTON_CROSS; break;
             case Qt::Key_R: button = CHIAKI_CONTROLLER_BUTTON_MOON; break;
             case Qt::Key_C: button = CHIAKI_CONTROLLER_BUTTON_L3; break;
