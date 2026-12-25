@@ -182,6 +182,13 @@ jobs:
         env:
           VCPKG_BINARY_SOURCES: clear
         run: |
+          $vp = Join-Path $env:VCPKG_INSTALLED_DIR "${{ env.triplet }}"
+          $dep = Join-Path "${{ github.workspace }}" "${{ env.dep_folder }}"
+          $pkg = Join-Path $vp "tools\pkgconf\pkgconf.exe"
+          if (!(Test-Path $pkg)) { $pkg = $env:PKG_CONFIG }
+          $env:PKG_CONFIG_PATH = "$dep\lib\pkgconfig;$vp\lib\pkgconfig;$vp\share\pkgconfig"
+          & $pkg --modversion libplacebo
+          if ($LASTEXITCODE -ne 0) { throw "libplacebo pkg-config lookup failed" }
           cmake `
           -S . `
           -B build `
@@ -189,6 +196,8 @@ jobs:
           -DCMAKE_TOOLCHAIN_FILE:STRING="vcpkg/scripts/buildsystems/vcpkg.cmake" `
           -DVCPKG_INSTALLED_DIR="${env:VCPKG_INSTALLED_DIR}" `
           -DVCPKG_MANIFEST_INSTALL=OFF `
+          -DPKG_CONFIG_EXECUTABLE="$pkg" `
+          -DQt6_DIR="$env:QT_ROOT_DIR/lib/cmake/Qt6" `
           -DCMAKE_MAKE_PROGRAM="$((Get-Command ninja.exe -ErrorAction Stop).Source)" `
           -DCMAKE_C_COMPILER="$((Get-Command clang-cl.exe -ErrorAction Stop).Source)" `
           -DCMAKE_CXX_COMPILER="$((Get-Command clang-cl.exe -ErrorAction Stop).Source)" `
@@ -202,34 +211,29 @@ jobs:
 
       - name: Build chiaki-ng
         run: |
-          cmake --build build --config Release --clean-first --target chiaki
+          cmake --build build --config Release --target chiaki
+          if ($LASTEXITCODE -ne 0) { throw "Chiaki compilation failed" }
+          if (!(Test-Path build\gui\chiaki.exe)) { throw "chiaki.exe missing" }
 
       - name: Prepare Qt deployment package
         run: |
-          mkdir chiaki-ng-Win
-          cp build\gui\chiaki.exe chiaki-ng-Win
-          cp build\third-party\cpp-steam-tools\cpp-steam-tools.dll chiaki-ng-Win
-          cp scripts\qtwebengine_import.qml gui\src\qml\
-          Get-ChildItem "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\bin" -Filter "*.dll" | Where-Object { $_.Name -notin @("SDL2.dll", "SDL3.dll") } | Copy-Item -Destination chiaki-ng-Win -Force
-          cp "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\bin\libcrypto-*-x64.dll" chiaki-ng-Win
-          cp "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\bin\libssl-*-x64.dll" chiaki-ng-Win
-          cp "${{ github.workspace }}\${{ env.dep_folder }}\bin\SDL2.dll" chiaki-ng-Win
-          cp "${{ github.workspace }}\${{ env.dep_folder }}\bin\SDL3.dll" chiaki-ng-Win
-          cp "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\bin\hidapi.dll" chiaki-ng-Win
-          cp "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\bin\fftw3.dll" chiaki-ng-Win
-          cp "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\bin\opus.dll" chiaki-ng-Win
-          cp "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\bin\libspeexdsp.dll" chiaki-ng-Win
-          cp "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\bin\lcms2.dll" chiaki-ng-Win
-          cp "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\bin\miniupnpc.dll" chiaki-ng-Win
-          cp "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\bin\json-c.dll" chiaki-ng-Win
-          cp "${{ github.workspace }}\${{ env.dep_folder }}\bin\swresample-*.dll" chiaki-ng-Win
-          cp "${{ github.workspace }}\${{ env.dep_folder }}\bin\avcodec-*.dll" chiaki-ng-Win
-          cp "${{ github.workspace }}\${{ env.dep_folder }}\bin\avutil-*.dll" chiaki-ng-Win
-          cp "${{ github.workspace }}\${{ env.dep_folder }}\bin\avformat-*.dll" chiaki-ng-Win
-          cp "${{ github.workspace }}\${{ env.dep_folder }}\bin\libplacebo-*.dll" chiaki-ng-Win
-          cp "${{ github.workspace }}\${{ env.dep_folder }}\bin\shaderc_shared.dll" chiaki-ng-Win
-          cp "${{ github.workspace }}\${{ env.dep_folder }}\bin\spirv-cross-c-shared.dll" chiaki-ng-Win
-          windeployqt.exe --no-translations --qmldir=gui\src\qml --release chiaki-ng-Win\chiaki.exe
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force chiaki-ng-Win | Out-Null
+          Copy-Item build\gui\chiaki.exe chiaki-ng-Win
+          Copy-Item build\third-party\cpp-steam-tools\cpp-steam-tools.dll chiaki-ng-Win
+          Copy-Item scripts\qtwebengine_import.qml gui\src\qml\
+          $vp = Join-Path $env:VCPKG_INSTALLED_DIR "${{ env.triplet }}\bin"
+          $dep = Join-Path "${{ github.workspace }}" "${{ env.dep_folder }}\bin"
+          Get-ChildItem $vp -Filter "*.dll" | Where-Object { $_.Name -notin @("SDL2.dll", "SDL3.dll") } | Copy-Item -Destination chiaki-ng-Win -Force
+          Get-ChildItem $dep -Filter "*.dll" | Copy-Item -Destination chiaki-ng-Win -Force
+          foreach ($pattern in @("SDL2.dll","SDL3.dll","avcodec-*.dll","avutil-*.dll","avformat-*.dll","swresample-*.dll","*placebo*.dll","shaderc_shared.dll","spirv-cross-c-shared.dll","libcrypto-*.dll","libssl-*.dll")) {
+            if (!(Get-ChildItem chiaki-ng-Win -Filter $pattern)) { throw "Missing runtime dependency: $pattern" }
+          }
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --no-translations --qmldir=gui\src\qml --release chiaki-ng-Win\chiaki.exe
+          if ($LASTEXITCODE -ne 0) { throw "Qt deployment failed" }
+          foreach ($file in @("Qt6Core.dll","Qt6Gui.dll","Qt6Qml.dll","Qt6Quick.dll","platforms\qwindows.dll")) {
+            if (!(Test-Path (Join-Path "chiaki-ng-Win" $file))) { throw "Missing Qt runtime: $file" }
+          }
 
       - name: Package chiaki-ng
         run: |
@@ -237,7 +241,9 @@ jobs:
           $CHIAKI_VERSION_MINOR = (Select-String -Path .\CMakeLists.txt -Pattern 'set\(CHIAKI_VERSION_MINOR ([0-9]+)\)') | %{$_.Matches.Groups[1].value}
           $CHIAKI_VERSION_PATCH = (Select-String -Path .\CMakeLists.txt -Pattern 'set\(CHIAKI_VERSION_PATCH ([0-9]+)\)') | %{$_.Matches.Groups[1].value}
           $RELEASE_PACKAGE_FILE = "chiaki-ng-win_x64-VC-portable-$CHIAKI_VERSION_MAJOR.$CHIAKI_VERSION_MINOR.$CHIAKI_VERSION_PATCH-test-build-${{ github.sha }}.zip"
-          Compress-Archive chiaki-ng-Win $RELEASE_PACKAGE_FILE
+          $ErrorActionPreference = "Stop"
+          Compress-Archive chiaki-ng-Win $RELEASE_PACKAGE_FILE -Force
+          if (!(Test-Path $RELEASE_PACKAGE_FILE)) { throw "Portable ZIP missing" }
           $release_filepath = Get-ChildItem $RELEASE_PACKAGE_FILE | %{$_[0].FullName}
           echo "RELEASE_PACKAGE_PATH=$release_filepath" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf8 -Append
 
