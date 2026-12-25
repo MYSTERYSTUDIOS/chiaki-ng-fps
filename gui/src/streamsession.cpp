@@ -519,11 +519,17 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
     if(ok && gain > 0 && gain <= 100000) fps_gain = gain;
     double ads = qEnvironmentVariable("CHIAKI_MOUSE_ADS").toDouble(&ok);
     if(ok && ads > 0 && ads <= 2) fps_ads = ads;
+    double value = qEnvironmentVariable("CHIAKI_GTA_GAIN").toDouble(&ok);
+    if(ok && value > 0 && value <= 100000) gta_gain = value;
+    value = qEnvironmentVariable("CHIAKI_GTA_ADS").toDouble(&ok);
+    if(ok && value > 0 && value <= 2) gta_ads = value;
+    value = qEnvironmentVariable("CHIAKI_GTA_VEHICLE_GAIN").toDouble(&ok);
+    if(ok && value > 0 && value <= 100000) gta_vehicle_gain = value;
     fps_mouse_timer = new QTimer(this);
     fps_mouse_timer->setTimerType(Qt::PreciseTimer);
     fps_mouse_timer->setInterval(4);
     connect(fps_mouse_timer, &QTimer::timeout, this, [this]() {
-        double gain = fps_gain * (fps_mouse_state.l2_state ? fps_ads : 1.0);
+        double gain = gta_mode == 2 ? gta_vehicle_gain : gta_mode == 1 ? gta_gain * (fps_mouse_state.l2_state ? gta_ads : 1.0) : fps_gain * (fps_mouse_state.l2_state ? fps_ads : 1.0);
         auto x = static_cast<int16_t>(std::clamp(fps_dx * gain, -32767.0, 32767.0));
         auto y = static_cast<int16_t>(std::clamp(fps_dy * gain, -32767.0, 32767.0));
         fps_dx = fps_dy = 0;
@@ -920,11 +926,31 @@ void StreamSession::GoHome()
 void StreamSession::SetFpsMouse(bool enabled)
 {
     fps_mouse_enabled = enabled;
+    ResetGtaInput();
     fps_dx = fps_dy = 0;
     chiaki_controller_state_set_idle(&fps_mouse_state);
     chiaki_controller_state_set_idle(&keyboard_state);
     mouse_touch_id = -1;
     if(enabled) fps_mouse_timer->start(); else fps_mouse_timer->stop();
+    SendFeedbackState();
+}
+
+void StreamSession::ResetGtaInput()
+{
+    gta_w = gta_a = gta_s = gta_d = false;
+    gta_mode = 0;
+}
+
+void StreamSession::CycleGtaMode()
+{
+    if(!fps_mouse_enabled) return;
+    int next = (gta_mode + 1) % 3;
+    ResetGtaInput();
+    gta_mode = next;
+    fps_dx = fps_dy = 0;
+    chiaki_controller_state_set_idle(&fps_mouse_state);
+    chiaki_controller_state_set_idle(&keyboard_state);
+    mouse_touch_id = -1;
     SendFeedbackState();
 }
 
@@ -936,6 +962,7 @@ void StreamSession::FpsMouseDelta(double dx, double dy)
 void StreamSession::HandleMousePressEvent(QMouseEvent *event)
 {
     if(fps_mouse_enabled) {
+        if(gta_mode == 2) return;
         if(event->button() == Qt::LeftButton) fps_mouse_state.r2_state = 255;
         if(event->button() == Qt::RightButton) fps_mouse_state.l2_state = 255;
         SendFeedbackState();
@@ -952,6 +979,7 @@ void StreamSession::HandleMousePressEvent(QMouseEvent *event)
 void StreamSession::HandleMouseReleaseEvent(QMouseEvent *event)
 {
     if(fps_mouse_enabled) {
+        if(gta_mode == 2) return;
         if(event->button() == Qt::LeftButton) fps_mouse_state.r2_state = 0;
         if(event->button() == Qt::RightButton) fps_mouse_state.l2_state = 0;
         SendFeedbackState();
@@ -994,6 +1022,53 @@ void StreamSession::HandleMouseMoveEvent(QMouseEvent *event, qreal width, qreal 
 
 void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 {
+    if(fps_mouse_enabled && gta_mode) {
+        if(event->isAutoRepeat()) return;
+        bool down = event->type() == QEvent::KeyPress;
+        unsigned int button = 0;
+        bool movement = true;
+        switch(event->key()) {
+            case Qt::Key_W: gta_w = down; break;
+            case Qt::Key_A: gta_a = down; break;
+            case Qt::Key_S: gta_s = down; break;
+            case Qt::Key_D: gta_d = down; break;
+            default: movement = false; break;
+        }
+        if(movement) {
+            keyboard_state.left_x = (int(gta_d) - int(gta_a)) * (gta_mode == 2 ? 26000 : 32767);
+            keyboard_state.left_y = gta_mode == 2 ? 0 : (int(gta_s) - int(gta_w)) * 32767;
+            if(gta_mode == 2) {
+                keyboard_state.r2_state = gta_w ? 255 : 0;
+                keyboard_state.l2_state = gta_s ? 255 : 0;
+            }
+            SendFeedbackState();
+            return;
+        }
+        switch(event->key()) {
+            case Qt::Key_F: button = CHIAKI_CONTROLLER_BUTTON_PYRAMID; break;
+            case Qt::Key_Space: button = gta_mode == 2 ? CHIAKI_CONTROLLER_BUTTON_R1 : CHIAKI_CONTROLLER_BUTTON_BOX; break;
+            case Qt::Key_Shift: button = CHIAKI_CONTROLLER_BUTTON_CROSS; break;
+            case Qt::Key_R: button = CHIAKI_CONTROLLER_BUTTON_MOON; break;
+            case Qt::Key_C: button = CHIAKI_CONTROLLER_BUTTON_L3; break;
+            case Qt::Key_Q: button = CHIAKI_CONTROLLER_BUTTON_L1; break;
+            case Qt::Key_E: button = CHIAKI_CONTROLLER_BUTTON_R3; break;
+            default: break;
+        }
+        if(button) {
+            if(down) keyboard_state.buttons |= button;
+            else keyboard_state.buttons &= ~button;
+            SendFeedbackState();
+            return;
+        }
+        if(gta_mode == 2 && key_map.contains(Qt::Key(event->key()))) {
+            int mapped = key_map[Qt::Key(event->key())];
+            if(mapped == CHIAKI_CONTROLLER_ANALOG_BUTTON_L2 || mapped == CHIAKI_CONTROLLER_ANALOG_BUTTON_R2 ||
+               mapped == static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X_UP) ||
+               mapped == static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X_DOWN) ||
+               mapped == static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_UP) ||
+               mapped == static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_DOWN)) return;
+        }
+    }
 	if(!keyboard_controller_enabled)
 		return;
 	if(key_map.contains(Qt::Key(event->key())) == false)
