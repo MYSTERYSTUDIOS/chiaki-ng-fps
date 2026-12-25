@@ -135,6 +135,19 @@ jobs:
           & "$cmakeDir\cmake.exe" --version
           echo $cmakeDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
+      - name: Setup host pkgconf
+        run: |
+          $pkg = "C:\msys64\mingw64\bin\pkg-config.exe"
+          if (!(Test-Path $pkg)) {
+            & C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-x86_64-pkgconf"
+            if ($LASTEXITCODE -ne 0) { throw "pkgconf installation failed" }
+          }
+          if (!(Test-Path $pkg)) { throw "pkg-config.exe not found" }
+          & $pkg --version
+          if ($LASTEXITCODE -ne 0) { throw "pkgconf failed" }
+          echo "PKG_CONFIG=$($pkg.Replace('\','/'))" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          echo "VCPKG_KEEP_ENV_VARS=PKG_CONFIG;CMAKE_POLICY_VERSION_MINIMUM" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Setup vcpkg
         uses: lukka/run-vcpkg@v11
         with:
