@@ -30,6 +30,7 @@ extern "C" {
 #include <QStandardPaths>
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QCursor>
 #include <QFile>
 #include <QWidget>
 #include <QLabel>
@@ -2756,6 +2757,7 @@ void QmlMainWindow::setKeepVideo(bool keep)
 
 void QmlMainWindow::grabInput()
 {
+    if(session && session->FpsMouseEnabled()) session->SetFpsMouse(false);
     setCursor(Qt::ArrowCursor);
     grab_input++;
     if (session)
@@ -5161,6 +5163,7 @@ renderer_backend_ready:
     connect(backend, &QmlBackend::sessionChanged, this, [this, exit_app_on_stream_exit](StreamSession *s) {
         const bool preserve_startup_warmup = s && startup_warmup_preserve_next_session_change;
         startup_warmup_preserve_next_session_change = false;
+        unsetCursor();
         session = s;
         stream_session_active.storeRelease(s ? 1 : 0);
         startup_video_visible_generation.fetchAndAddRelaxed(1);
@@ -7703,6 +7706,38 @@ bool QmlMainWindow::nvidiaCard() const
 
 bool QmlMainWindow::event(QEvent *event)
 {
+    if(session && event->type() == QEvent::FocusOut && session->FpsMouseEnabled()) {
+        session->SetFpsMouse(false);
+        unsetCursor();
+    }
+    if(session && !grab_input && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
+        auto *key = static_cast<QKeyEvent*>(event);
+        if(key->key() == Qt::Key_F8) {
+            if(event->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
+                bool enabled = !session->FpsMouseEnabled();
+                session->SetFpsMouse(enabled);
+                if(enabled) { setCursor(QCursor(Qt::BlankCursor)); QCursor::setPos(mapToGlobal(QPoint(width()/2, height()/2))); }
+                else unsetCursor();
+            }
+            return true;
+        }
+    }
+    if(session && !grab_input && session->FpsMouseEnabled()) {
+        if(event->type() == QEvent::MouseMove) {
+            auto center = mapToGlobal(QPoint(width()/2, height()/2));
+            auto delta = static_cast<QMouseEvent*>(event)->globalPosition().toPoint() - center;
+            if(!delta.isNull()) { session->FpsMouseDelta(delta.x(), delta.y()); QCursor::setPos(center); }
+            return true;
+        }
+        if(event->type() == QEvent::MouseButtonDblClick || event->type() == QEvent::MouseButtonPress) {
+            session->HandleMousePressEvent(static_cast<QMouseEvent*>(event));
+            return true;
+        }
+        if(event->type() == QEvent::MouseButtonRelease) {
+            session->HandleMouseReleaseEvent(static_cast<QMouseEvent*>(event));
+            return true;
+        }
+    }
     switch (event->type()) {
     case QEvent::MouseMove:
     case QEvent::MouseButtonPress:
