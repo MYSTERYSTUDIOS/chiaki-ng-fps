@@ -125,6 +125,16 @@ jobs:
         run: |
           mkdir build
 
+      - name: Pin compatible CMake
+        run: |
+          & "${{ env.pythonLocation }}\python.exe" -m pip install "cmake==3.31.6"
+          if ($LASTEXITCODE -ne 0) { throw "CMake installation failed" }
+          $cmakeDir = Join-Path "${{ env.pythonLocation }}" "Scripts"
+          $env:PATH = "$cmakeDir;$env:PATH"
+          & "$cmakeDir\cmake.exe" --version
+          echo $cmakeDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          echo "VCPKG_FORCE_SYSTEM_BINARIES=1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Setup vcpkg
         uses: lukka/run-vcpkg@v11
         with:
